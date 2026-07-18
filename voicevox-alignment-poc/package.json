@@ -1,0 +1,20 @@
+{
+  "name": "voicevox-alignment-poc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VOICEVOX読み訂正ツール: カナ⇔表層アライメントの先行技術検証",
+  "scripts": {
+    "selftest": "tsx src/verify.ts --mode mock --analyzer kuromoji",
+    "verify": "tsx src/verify.ts --mode engine",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "kuromoji": "^0.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

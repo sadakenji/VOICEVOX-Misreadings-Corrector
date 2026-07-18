@@ -1,0 +1,176 @@
+{
+  "note": "expectedKana は自然なカタカナ表記で記述する（検証スクリプトが正準形へ正規化して比較する）。助詞は・へ・をは発音形ワ・エ・ヲで書く。mockMisread はアライメント自己検証用の合成誤読であり、実際のエンジン誤読の予測ではない。",
+  "sentences": [
+    {
+      "id": "plain-01",
+      "category": "平易文（偽陽性ゼロ確認）",
+      "text": "明日は晴れるでしょう。",
+      "expectedKana": "アシタワハレルデショウ",
+      "riskSpans": []
+    },
+    {
+      "id": "plain-02",
+      "category": "平易文（偽陽性ゼロ確認）",
+      "text": "猫が窓の外を見ている。",
+      "expectedKana": "ネコガマドノソトヲミテイル",
+      "riskSpans": []
+    },
+    {
+      "id": "particle-01",
+      "category": "助詞ワ/エ",
+      "text": "私は学校へ行きます。",
+      "expectedKana": "ワタシワガッコウエイキマス",
+      "riskSpans": []
+    },
+    {
+      "id": "long-01",
+      "category": "長音（オ段ウ・エ段イ）",
+      "text": "東京の空港で先生と話す。",
+      "expectedKana": "トウキョウノクウコウデセンセイトハナス",
+      "riskSpans": []
+    },
+    {
+      "id": "long-02",
+      "category": "長音（同母音連続）",
+      "text": "大きい氷が通りに落ちていた。",
+      "expectedKana": "オオキイコオリガトオリニオチテイタ",
+      "riskSpans": []
+    },
+    {
+      "id": "num-01",
+      "category": "数詞（促音化）",
+      "text": "三人で十個のりんごを分けた。",
+      "expectedKana": "サンニンデジュッコノリンゴヲワケタ",
+      "riskSpans": [
+        {
+          "surface": "十個",
+          "expectedKana": "ジュッコ",
+          "note": "解析器がジュウ+コと読むと促音化差分（ジューコ vs ジュッコ）が偽陽性として出る既知ハザード"
+        }
+      ]
+    },
+    {
+      "id": "num-02",
+      "category": "数詞（算用数字・日付）",
+      "text": "3月1日に会議がある。",
+      "expectedKana": "サンガツツイタチニカイギガアル",
+      "riskSpans": [
+        {
+          "surface": "1日",
+          "expectedKana": "ツイタチ",
+          "note": "イチニチとの多義。解析器が算用数字の読みを付与できない場合はカバレッジ警告になる"
+        }
+      ]
+    },
+    {
+      "id": "amb-01",
+      "category": "多義語（文脈依存）",
+      "text": "彼は会議を行った。",
+      "expectedKana": "カレワカイギヲオコナッタ",
+      "riskSpans": [
+        {
+          "surface": "行っ",
+          "expectedKana": "オコナッ",
+          "mockMisread": "イッ",
+          "note": "イッ/オコナッの多義"
+        }
+      ]
+    },
+    {
+      "id": "amb-02",
+      "category": "多義語（文脈依存）",
+      "text": "彼は東京へ行った。",
+      "expectedKana": "カレワトウキョウエイッタ",
+      "riskSpans": [
+        {
+          "surface": "行っ",
+          "expectedKana": "イッ",
+          "note": "amb-01と対になる文。こちらはイッが正"
+        }
+      ]
+    },
+    {
+      "id": "amb-03",
+      "category": "多義語（文脈依存）",
+      "text": "一日中、雨が降った。",
+      "expectedKana": "イチニチジュウアメガフッタ",
+      "riskSpans": [
+        {
+          "surface": "一日",
+          "expectedKana": "イチニチ",
+          "mockMisread": "ツイタチ",
+          "note": "ツイタチ/イチニチの多義"
+        }
+      ]
+    },
+    {
+      "id": "amb-04",
+      "category": "多義語（文脈依存）",
+      "text": "あの方が先生です。",
+      "expectedKana": "アノカタガセンセイデス",
+      "riskSpans": [
+        {
+          "surface": "方",
+          "expectedKana": "カタ",
+          "mockMisread": "カタ",
+          "note": "カタ/ホウの多義"
+        }
+      ]
+    },
+    {
+      "id": "train-01",
+      "category": "音訓（熟字訓）",
+      "text": "上手に歌を歌う。",
+      "expectedKana": "ジョウズニウタヲウタウ",
+      "riskSpans": [
+        {
+          "surface": "上手",
+          "expectedKana": "ジョウズ",
+          "mockMisread": "ウワテ",
+          "note": "ジョウズ/ウワテ/カミテの多義"
+        }
+      ]
+    },
+    {
+      "id": "kesa-01",
+      "category": "音訓（熟字訓）",
+      "text": "今朝から風邪気味だ。",
+      "expectedKana": "ケサカラカゼギミダ",
+      "riskSpans": [
+        {
+          "surface": "今朝",
+          "expectedKana": "ケサ",
+          "mockMisread": "コンチョウ",
+          "note": "熟字訓ケサ"
+        }
+      ]
+    },
+    {
+      "id": "kata-01",
+      "category": "英字・カタカナ語",
+      "text": "ゲームのBGMをツールで作る。",
+      "expectedKana": "ゲームノビージーエムヲツールデツクル",
+      "riskSpans": [
+        {
+          "surface": "BGM",
+          "expectedKana": "ビージーエム",
+          "note": "英字の読み。解析器はほぼ読み付与不可＝カバレッジ警告の確認用"
+        }
+      ]
+    },
+    {
+      "id": "comp-01",
+      "category": "複合語内の多義",
+      "text": "作り方を教えてください。",
+      "expectedKana": "ツクリカタヲオシエテクダサイ",
+      "riskSpans": [
+        {
+          "surface": "方",
+          "expectedKana": "カタ",
+          "mockMisread": "ツクリホウ",
+          "note": "複合語（作り方）内部への注入で逆写像の粒度を確認"
+        }
+      ]
+    }
+  ]
+}
