@@ -31,10 +31,16 @@ export interface Candidate {
   start: number;
   end: number;
   surface: string;
-  /** エンジン側読み（不一致区間のカナ） */
+  /** エンジン側読み（不一致区間のカナ断片。デバッグ用） */
   engineKana: string;
-  /** 解析器側読み（不一致区間のカナ） */
+  /** 解析器側読み（不一致区間のカナ断片。デバッグ用） */
   analyzerKana: string;
+  /** 候補トークン範囲の完全なエンジン側読み（一致部分含む。表示・等価判定用） */
+  engineReading: string;
+  /** 候補トークン範囲の完全な解析器側読み（一致部分含む。表示・等価判定用） */
+  analyzerReading: string;
+  /** 関与トークンの index（内部用） */
+  tokenIdxs: number[];
 }
 
 /** 検証用台本の1文 */

@@ -103,6 +103,9 @@ export function extractCandidates(
         surface: sentenceText.slice(s, e),
         engineKana,
         analyzerKana,
+        engineReading: "",
+        analyzerReading: "",
+        tokenIdxs: idxs,
       });
     }
     // 区間末尾のB側トークンを更新
@@ -115,7 +118,27 @@ export function extractCandidates(
     k = end;
   }
 
-  return mergeAdjacent(candidates, sentenceText);
+  const merged = mergeAdjacent(candidates, sentenceText);
+  // 最終パス: 候補ごとに、関与トークンを覆う操作範囲の完全な読みを算出する。
+  // 断片（不一致部分のみ）は文脈が欠けて読みにくく、等価判定にも使えないため、
+  // 一致部分を含むトークン範囲全体の engine/analyzer 読みを付与する。
+  for (const c of merged) {
+    const idxSet = new Set(c.tokenIdxs);
+    let first = -1;
+    let last = -1;
+    ops.forEach((o, i) => {
+      if (o.b && idxSet.has(o.b.tokenIndex)) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    });
+    if (first >= 0) {
+      const range = ops.slice(first, last + 1);
+      c.engineReading = range.map((o) => o.a ?? "").join("");
+      c.analyzerReading = range.map((o) => o.b?.ch ?? "").join("");
+    }
+  }
+  return merged;
 }
 
 /** 表層上で隣接・重複する候補を1つに統合する */
@@ -131,6 +154,7 @@ function mergeAdjacent(cands: Candidate[], text: string): Candidate[] {
       prev.surface = text.slice(prev.start, prev.end);
       prev.engineKana += cur.engineKana;
       prev.analyzerKana += cur.analyzerKana;
+      prev.tokenIdxs = [...new Set([...prev.tokenIdxs, ...cur.tokenIdxs])];
     } else {
       out.push(cur);
     }

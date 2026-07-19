@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { alignKana, extractCandidates } from "./align.js";
 import { buildAnalyzedSentence, createSudachiAdapter, kuromojiAdapter } from "./analyzer/adapters.js";
 import { buildMockEngineKana, fetchEngineKana } from "./engine.js";
+import { classifyCandidate, type CandidateClass, type VariantEntry } from "./equivalence.js";
 import { normalizeKana } from "./normalize.js";
 import type { AnalyzerAdapter, Candidate, TestSentence } from "./types.js";
 
@@ -56,9 +57,18 @@ function overlaps(c: Candidate, start: number, end: number): boolean {
   return c.start < end && c.end > start;
 }
 
-function fmtCand(c: Candidate): string {
-  return `[${c.start},${c.end}) 「${c.surface}」 engine=${c.engineKana || "∅"} / analyzer=${c.analyzerKana || "∅"}`;
+function fmtCand(c: Candidate, cls?: CandidateClass): string {
+  const label =
+    cls === "phonological_sokuon" ? " ⇒ 自動解決(促音化)"
+    : cls === "phonological_rendaku" ? " ⇒ 自動解決(連濁)"
+    : cls === "variant" ? " ⇒ 自動解決(異形)"
+    : "";
+  return `[${c.start},${c.end}) 「${c.surface}」 engine=${c.engineReading || c.engineKana || "∅"} / analyzer=${c.analyzerReading || c.analyzerKana || "∅"}${label}`;
 }
+
+const variantTable: VariantEntry[] = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "data", "variant-table.json"), "utf-8")
+) as VariantEntry[];
 
 /* ---------------------------- dump ---------------------------- */
 
@@ -152,7 +162,7 @@ async function runMock() {
 
 async function runEngine() {
   const reports: SentenceReport[] = [];
-  const counts = { ok: 0, detected: 0, blind: 0, fp: 0 };
+  const counts = { ok: 0, resolved: 0, detected: 0, blind: 0, masked: 0, fp: 0, auto: { sokuon: 0, rendaku: 0, variant: 0 } };
 
   // --engine-fixture <json>: 過去のengineモード実行で得たエンジン読み {id: kana} を再生する。
   // エンジン読みは同一テキスト・同一エンジン版に対して決定的なので、
@@ -191,22 +201,42 @@ async function runEngine() {
 
     const alignment = alignKana(engineKana, analyzed.chars);
     const candidates = extractCandidates(alignment, analyzed, s.text);
-    for (const c of candidates) detail.push("候補: " + fmtCand(c));
+    const classes = candidates.map((c) => classifyCandidate(c, variantTable));
+    candidates.forEach((c, i) => detail.push("候補: " + fmtCand(c, classes[i])));
+    classes.forEach((cl) => {
+      if (cl === "phonological_sokuon") counts.auto.sokuon++;
+      else if (cl === "phonological_rendaku") counts.auto.rendaku++;
+      else if (cl === "variant") counts.auto.variant++;
+    });
+    const unresolved = candidates.filter((_, i) => classes[i] === "unclassified");
 
     let verdict: string;
     if (engineCorrect && analyzerCorrect) {
       // 全一致 → 候補ゼロが理想。出た候補は正規化ルールの穴
       verdict = candidates.length === 0 ? "OK(全一致)" : "FP(正規化の穴)";
       if (candidates.length === 0) counts.ok++;
-      else counts.fp += candidates.length;
+      else counts.fp += unresolved.length;
     } else if (!engineCorrect) {
-      // エンジン誤読あり → 候補で拾えたか
-      verdict = candidates.length > 0 ? "DETECTED(誤読検出)" : "BLIND(両者一致の誤読=既知の盲点)";
-      candidates.length > 0 ? counts.detected++ : counts.blind++;
+      // エンジン誤読あり → 未解決候補で拾えたか。
+      // 候補が全て自動解決されてしまった場合は等価ルールによるマスク（要注意）
+      if (unresolved.length > 0) {
+        verdict = "DETECTED(誤読検出)";
+        counts.detected++;
+      } else if (candidates.length > 0) {
+        verdict = "MASKED(等価ルールが誤読を隠蔽=要ルール見直し)";
+        counts.masked++;
+      } else {
+        verdict = "BLIND(両者一致の誤読=既知の盲点)";
+        counts.blind++;
+      }
+    } else if (unresolved.length === 0) {
+      // エンジンは正しく、解析器差分は全て自動解決 → ユーザ確認ゼロで完結
+      verdict = "RESOLVED(自動解決)";
+      counts.resolved++;
     } else {
-      // エンジンは正しいが解析器が誤読 → 候補は解析器起因の偽陽性
+      // エンジンは正しいが解析器が誤読 → 未解決候補は解析器起因の偽陽性
       verdict = "FP(解析器誤読)";
-      counts.fp += candidates.length;
+      counts.fp += unresolved.length;
     }
 
     // リスク区間の照合（参考情報）
@@ -223,9 +253,12 @@ async function runEngine() {
 
   printReports(`engineモード（${fixture ? "フィクスチャ再生: " + fixturePath : engineUrl + " speaker=" + speaker} analyzer=${analyzer.name}）`, reports);
   console.log(
-    `\n集計: 全一致OK ${counts.ok} / 誤読検出 ${counts.detected} / 盲点 ${counts.blind} / 偽陽性 ${counts.fp}`
+    `\n集計: 全一致OK ${counts.ok} / 自動解決 ${counts.resolved} / 誤読検出 ${counts.detected} / 盲点 ${counts.blind} / マスク ${counts.masked} / 偽陽性(未分類) ${counts.fp}`
   );
-  console.log("※ 偽陽性の内訳が正規化ルール改善の材料。盲点はLLM/試聴で補う領域（仕様書§9.1）。");
+  console.log(
+    `自動解決の内訳: 促音化 ${counts.auto.sokuon} / 連濁 ${counts.auto.rendaku} / 異形 ${counts.auto.variant}`
+  );
+  console.log("※ 偽陽性(未分類)が残ればルール改善の材料。盲点はLLM/試聴で補う領域（仕様書§9.1）。");
 }
 
 /* ---------------------------- 出力 ---------------------------- */
