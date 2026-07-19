@@ -118,26 +118,40 @@ export const kuromojiAdapter: AnalyzerAdapter = {
 /* ------------------------------------------------------------------ */
 
 /**
- * `sudachi -m A -a` の出力を1文ずつ解析する。
+ * `sudachi -m A -a`（sudachi.rs）または `sudachipy -m A -a`（SudachiPy CLI。
+ * 同じRustコアのラッパーで出力形式は同一）の出力を解析する。
  * 出力例（タブ区切り）:
- *   外国\t名詞,普通名詞,一般,*,*,*\t外国\t外国\tガイコク\t0
+ *   外国\t名詞,普通名詞,一般,*,*,*\t外国\t外国\tガイコク\t0\t[]
+ *   三\t名詞,数詞,*,*,*,*\t3\t三\tサン\t-1\t[]\t(OOV)
  *   EOS
- * フィールド: 表層 / 品詞 / 正規化形 / 辞書形 / 読み / OOVフラグ
+ * フィールド: 表層 / 品詞 / 正規化形 / 辞書形 / 読み / 辞書ID / 同義語群 / (OOV)
  */
-export function createSudachiAdapter(binPath = "sudachi", mode = "A"): AnalyzerAdapter {
-  return {
-    name: `sudachi(${mode})`,
-    async analyze(text: string): Promise<Token[]> {
-      const res = spawnSync(binPath, ["-m", mode, "-a"], {
+export function createSudachiAdapter(binPath?: string, mode = "A"): AnalyzerAdapter {
+  const candidates = binPath ? [binPath] : ["sudachi", "sudachipy"];
+  let resolved: string | null = null;
+
+  function run(text: string) {
+    const bins = resolved ? [resolved] : candidates;
+    for (const bin of bins) {
+      const res = spawnSync(bin, ["-m", mode, "-a"], {
         input: text + "\n",
         encoding: "utf-8",
       });
-      if (res.error || res.status !== 0) {
-        throw new Error(
-          `sudachi 実行に失敗しました: ${res.error?.message ?? res.stderr}\n` +
-            `sudachi.rs のインストールと PATH を確認してください（README参照）`
-        );
+      if (!res.error && res.status === 0) {
+        resolved = bin;
+        return res;
       }
+    }
+    throw new Error(
+      `sudachi/sudachipy の実行に失敗しました（試行: ${bins.join(", ")}）。\n` +
+        `pip install sudachipy sudachidict_core または sudachi.rs の導入とPATHを確認してください（README参照）`
+    );
+  }
+
+  return {
+    name: `sudachi(${mode})`,
+    async analyze(text: string): Promise<Token[]> {
+      const res = run(text);
       const tokens: Token[] = [];
       let cursor = 0;
       for (const line of res.stdout.split("\n")) {

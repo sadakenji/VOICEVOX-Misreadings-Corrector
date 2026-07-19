@@ -40,7 +40,7 @@ const dataPath =
   arg("data") ?? join(dirname(fileURLToPath(import.meta.url)), "..", "data", "test-scripts.json");
 
 const analyzer: AnalyzerAdapter =
-  analyzerName === "kuromoji" ? kuromojiAdapter : createSudachiAdapter(arg("sudachi-bin", "sudachi"));
+  analyzerName === "kuromoji" ? kuromojiAdapter : createSudachiAdapter(arg("sudachi-bin"));
 
 const data = JSON.parse(readFileSync(dataPath, "utf-8")) as { sentences: TestSentence[] };
 
@@ -154,12 +154,26 @@ async function runEngine() {
   const reports: SentenceReport[] = [];
   const counts = { ok: 0, detected: 0, blind: 0, fp: 0 };
 
+  // --engine-fixture <json>: 過去のengineモード実行で得たエンジン読み {id: kana} を再生する。
+  // エンジン読みは同一テキスト・同一エンジン版に対して決定的なので、
+  // エンジン未起動の環境でも解析器比較を正確に行える。
+  const fixturePath = arg("engine-fixture");
+  const fixture: Record<string, string> | null = fixturePath
+    ? (JSON.parse(readFileSync(fixturePath, "utf-8")) as Record<string, string>)
+    : null;
+
   for (const s of data.sentences) {
     const tokens = await analyzer.analyze(s.text);
     const analyzed = buildAnalyzedSentence(tokens);
     const analyzerKana = analyzed.chars.map((c) => c.ch).join("");
     const expected = normalizeKana(s.expectedKana);
-    const engineKana = await fetchEngineKana(engineUrl, speaker, s.text);
+    const engineKana = fixture
+      ? normalizeKana(fixture[s.id] ?? "")
+      : await fetchEngineKana(engineUrl, speaker, s.text);
+    if (fixture && !fixture[s.id]) {
+      reports.push({ id: s.id, verdict: "SKIP", detail: ["フィクスチャにエンジン読みがありません"] });
+      continue;
+    }
 
     const detail: string[] = [
       `expected : ${expected}`,
@@ -207,7 +221,7 @@ async function runEngine() {
     reports.push({ id: s.id, verdict, detail });
   }
 
-  printReports(`engineモード（${engineUrl} speaker=${speaker} analyzer=${analyzer.name}）`, reports);
+  printReports(`engineモード（${fixture ? "フィクスチャ再生: " + fixturePath : engineUrl + " speaker=" + speaker} analyzer=${analyzer.name}）`, reports);
   console.log(
     `\n集計: 全一致OK ${counts.ok} / 誤読検出 ${counts.detected} / 盲点 ${counts.blind} / 偽陽性 ${counts.fp}`
   );
