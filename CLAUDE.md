@@ -1,7 +1,7 @@
 # CLAUDE.md — VOICEVOX読み訂正ツール
 
 VOICEVOXの漢字読み間違いを検出・訂正し、修正結果を資産として蓄積する独立ツール。
-本書は claude.ai 上での設計・先行検証フェーズ（2026-07）からの引き継ぎ書。
+本書は開発の現在地・確定事項・規約をまとめた開発ガイド。確定事項が出たら即時反映して常に最新に保つ。
 
 ## 必読ドキュメント
 
@@ -9,8 +9,8 @@ VOICEVOXの漢字読み間違いを検出・訂正し、修正結果を資産と
 |---|---|---|
 | `docs/voicevox読み訂正ツール_仕様書.md` | 仕様書 v0.4（要件・アーキテクチャ・データフォーマット・リスク） | **正** — 設計判断はすべてここに集約済み |
 | `poc/README.md` | 先行技術検証（アライメントPoC）の結果と知見 | 検証第一段まで完了 |
-| `docs/Chat.md` | 設計フェーズ（claude.ai）の会話ログ | 参考資料。判断の経緯を遡るときのみ読む |
 
+ドキュメントは上記2点と本書の3点に集約する（設計経緯のログは残さない方針。Chat.mdは削除済み）。
 仕様書と本書が食い違う場合は仕様書を正とする。
 
 ## 現在地（2026-07-19 時点）
@@ -21,7 +21,8 @@ VOICEVOXの漢字読み間違いを検出・訂正し、修正結果を資産と
   - 実エンジン15文: 正規化起因の偽陽性 0、逆写像は1文字単位まで正確
   - 解析器は **Sudachi採用で確定**（kuromojiは数詞・英字で解消不能なFPが残ることを実測）
   - 等価判定（促音化・連濁・読み異形）実装により、意地悪セット15文のユーザ確認対象は本命の盲点1件のみ
-- **検証第二段: 未着手** — 実台本（voicechat-video用シナリオ等）を流して候補の出方を目視レビューする
+- **検証第二段: ツール実装済み・レビュー未実施** — `fetch-kana`（エンジン読みの固定）／`review`（候補一覧）の
+  2モードを追加済み。実台本（voicechat-video用シナリオ等）を流して候補の出方を目視レビューする段階
 - **保留中**: ユーザ環境でのsudachi動作確認（PC不調で未実施。第二段で新しい文を手元解析する前に必要。
   導入は `pip install sudachipy sudachidict_core` の一行、アダプタが `sudachi`→`sudachipy` を自動探索する）
 
@@ -67,7 +68,8 @@ VOICEVOXの漢字読み間違いを検出・訂正し、修正結果を資産と
 
 ## 次のタスク（優先順）
 
-1. **検証第二段**: 実台本を `verify.ts` に流し、候補の出方を目視レビュー（正解注釈なし）。
+1. **検証第二段**: 実台本を `fetch-kana`（エンジン読みの固定）→ `review`（候補一覧・needsReviewフラグ）で流し、
+   候補の出方を目視レビュー（正解注釈なし）。2工程は別環境に分担可能（poc/README「第二段の作業手順」参照）。
    想定外の現象が出たら `test-scripts.json` へ文を追加して回帰資産化する
 2. ユーザ環境のsudachi動作確認（保留分）
 3. 本実装の足場づくり: PoC資産のコア昇格 ＋ 持ち越し改善4点（poc/README「本実装へ持ち越す改善事項」参照:
@@ -83,4 +85,6 @@ npx tsx src/verify.ts --dump --analyzer sudachi                         # 解析
 npx tsx src/verify.ts --mode engine --analyzer sudachi --speaker 3      # 実エンジン検証（要VOICEVOX起動）
 npx tsx src/verify.ts --mode engine --analyzer sudachi \
   --engine-fixture data/engine-fixture-2026-07-19.json                  # エンジン不要の実機比較再現
+npx tsx src/verify.ts --mode fetch-kana --script 台本.txt --out kana.json  # 第二段: エンジン読みの固定（sudachi不要）
+npx tsx src/verify.ts --mode review --analyzer sudachi --kana kana.json    # 第二段: 実台本レビュー（VOICEVOX不要）
 ```
