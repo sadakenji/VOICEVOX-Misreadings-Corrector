@@ -42,7 +42,24 @@ npx tsx src/verify.ts --dump --analyzer kuromoji
 # 実エンジン検証（VOICEVOX起動後）
 npx tsx src/verify.ts --mode engine --analyzer sudachi --speaker 3
 npx tsx src/verify.ts --mode engine --analyzer kuromoji   # sudachi未導入時
+
+# 【第二段】実台本のエンジン読みを取得してJSONに固定（要VOICEVOX起動。解析器は不要）
+npx tsx src/verify.ts --mode fetch-kana --script 台本.txt --speaker 3 --out engine-kana.json
+
+# 【第二段】実台本の検出レビュー（--kana があればVOICEVOX不要）
+npx tsx src/verify.ts --mode review --analyzer sudachi --kana engine-kana.json --json review.json
+npx tsx src/verify.ts --mode review --analyzer sudachi --script 台本.txt   # エンジン直結で実行する場合
 ```
+
+### 第二段の作業手順（分担）
+
+実台本は正解注釈を持たないため、合否判定ではなく候補一覧の目視レビューを行う。エンジン読みの取得と解析は分担できる:
+
+1. VOICEVOXが動く環境で `fetch-kana` を実行し、台本テキストと出力JSONのペアを作る（sudachi不要）
+2. sudachiが使える環境で `review --kana` を実行し、候補一覧（自動解決の分類・needsReviewフラグつき）を得る
+3. 要確認候補が妥当か、想定外の現象がないかを目視確認。新現象は `test-scripts.json` に文を追加して回帰資産化する
+
+台本はプレーンテキスト（UTF-8）。文分割は「。！？!?の直後」と改行による単純規則（`src/script.ts`）。
 
 ## 判定の見方
 

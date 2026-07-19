@@ -22,6 +22,8 @@ import { alignKana, extractCandidates } from "./align.js";
 import { buildAnalyzedSentence, createSudachiAdapter, kuromojiAdapter } from "./analyzer/adapters.js";
 import { buildMockEngineKana, fetchEngineKana } from "./engine.js";
 import { classifyCandidate, type CandidateClass, type VariantEntry } from "./equivalence.js";
+import { loadScriptFile, type KanaFile } from "./script.js";
+import { writeFileSync } from "node:fs";
 import { normalizeKana } from "./normalize.js";
 import type { AnalyzerAdapter, Candidate, TestSentence } from "./types.js";
 
@@ -261,6 +263,130 @@ async function runEngine() {
   console.log("※ 偽陽性(未分類)が残ればルール改善の材料。盲点はLLM/試聴で補う領域（仕様書§9.1）。");
 }
 
+/* ---------------------------- fetch-kana モード ---------------------------- */
+
+/**
+ * 実台本のエンジン読みをVOICEVOXから取得してJSONに固定する。
+ * ユーザ環境ではVOICEVOX起動だけで実行でき、解析器（sudachi）は不要。
+ * 出力JSONを台本と一緒に共有すれば、解析・レビューは別環境で完結できる。
+ */
+async function runFetchKana() {
+  const scriptPath = arg("script");
+  if (!scriptPath) {
+    console.error("--script <台本テキスト> を指定してください");
+    process.exitCode = 2;
+    return;
+  }
+  const sentences = loadScriptFile(scriptPath);
+  let engineVersion: string | null = null;
+  try {
+    const res = await fetch(`${engineUrl}/version`);
+    if (res.ok) engineVersion = (await res.json()) as string;
+  } catch {
+    /* バージョン取得は任意 */
+  }
+  const out: KanaFile = {
+    engine_url: engineUrl,
+    speaker,
+    engine_version: engineVersion,
+    fetched_at: new Date().toISOString(),
+    sentences: [],
+  };
+  for (let i = 0; i < sentences.length; i++) {
+    const text = sentences[i];
+    const engineKana = await fetchEngineKana(engineUrl, speaker, text);
+    out.sentences.push({ index: i, text, engineKana });
+    console.log(`[${i + 1}/${sentences.length}] ${text} → ${engineKana}`);
+  }
+  const outPath = arg("out", "engine-kana.json")!;
+  writeFileSync(outPath, JSON.stringify(out, null, 2) + "\n", "utf-8");
+  console.log(`\n${sentences.length}文のエンジン読みを ${outPath} に書き出しました（engine ${engineVersion ?? "不明"}）`);
+}
+
+/* ---------------------------- review モード ---------------------------- */
+
+/**
+ * 注釈なしの実台本に対する検出結果レビュー（第二段検証用）。
+ * エンジン読みは --kana（fetch-kanaの出力）から再生するか、未指定ならエンジンから直接取得する。
+ * 正解注釈がないため合否判定はせず、候補一覧（自動解決の分類つき）を出力する。
+ */
+async function runReview() {
+  const kanaPath = arg("kana");
+  const scriptPath = arg("script");
+
+  let items: Array<{ index: number; text: string; engineKana: string }>;
+  if (kanaPath) {
+    const kf = JSON.parse(readFileSync(kanaPath, "utf-8")) as KanaFile;
+    items = kf.sentences;
+    console.log(
+      `エンジン読み: ${kanaPath}（engine ${kf.engine_version ?? "不明"} / speaker ${kf.speaker} / ${kf.fetched_at}）`
+    );
+  } else if (scriptPath) {
+    const sentences = loadScriptFile(scriptPath);
+    items = [];
+    for (let i = 0; i < sentences.length; i++) {
+      items.push({ index: i, text: sentences[i], engineKana: await fetchEngineKana(engineUrl, speaker, sentences[i]) });
+    }
+  } else {
+    console.error("--kana <fetch-kana出力> または --script <台本テキスト> を指定してください");
+    process.exitCode = 2;
+    return;
+  }
+
+  const summary = { sentences: items.length, candidates: 0, unresolved: 0, auto: { sokuon: 0, rendaku: 0, variant: 0 }, unknownTokens: 0 };
+  const jsonOut: unknown[] = [];
+
+  for (const item of items) {
+    const tokens = await analyzer.analyze(item.text);
+    const analyzed = buildAnalyzedSentence(tokens);
+    const engineKana = normalizeKana(item.engineKana);
+    const alignment = alignKana(engineKana, analyzed.chars);
+    const candidates = extractCandidates(alignment, analyzed, item.text);
+    const classes = candidates.map((c) => classifyCandidate(c, variantTable));
+
+    summary.candidates += candidates.length;
+    classes.forEach((cl) => {
+      if (cl === "phonological_sokuon") summary.auto.sokuon++;
+      else if (cl === "phonological_rendaku") summary.auto.rendaku++;
+      else if (cl === "variant") summary.auto.variant++;
+      else summary.unresolved++;
+    });
+    summary.unknownTokens += analyzed.unknownTokenIndexes.length;
+
+    const unresolvedHere = candidates.filter((_, i) => classes[i] === "unclassified");
+    if (candidates.length > 0 || analyzed.unknownTokenIndexes.length > 0) {
+      console.log(`\n[${item.index}] ${item.text}`);
+      candidates.forEach((c, i) => console.log("  候補: " + fmtCand(c, classes[i])));
+      if (analyzed.unknownTokenIndexes.length > 0) {
+        console.log(
+          "  ⚠ 読み不明トークン: " + analyzed.unknownTokenIndexes.map((i) => tokens[i].surface).join(", ")
+        );
+      }
+    }
+    jsonOut.push({
+      index: item.index,
+      text: item.text,
+      engineKana,
+      analyzerKana: analyzed.chars.map((c) => c.ch).join(""),
+      candidates: candidates.map((c, i) => ({ ...c, class: classes[i] })),
+      unknownTokens: analyzed.unknownTokenIndexes.map((i) => tokens[i].surface),
+      needsReview: unresolvedHere.length > 0,
+    });
+  }
+
+  console.log(
+    `\n===== reviewサマリ（analyzer=${analyzer.name}） =====\n` +
+      `文数 ${summary.sentences} / 候補 ${summary.candidates}` +
+      `（自動解決: 促音化 ${summary.auto.sokuon}・連濁 ${summary.auto.rendaku}・異形 ${summary.auto.variant} / 要確認 ${summary.unresolved}）` +
+      ` / 読み不明トークン ${summary.unknownTokens}`
+  );
+  const jsonPath = arg("json");
+  if (jsonPath) {
+    writeFileSync(jsonPath, JSON.stringify(jsonOut, null, 2) + "\n", "utf-8");
+    console.log(`詳細を ${jsonPath} に書き出しました`);
+  }
+}
+
 /* ---------------------------- 出力 ---------------------------- */
 
 function printReports(title: string, reports: SentenceReport[]) {
@@ -276,6 +402,8 @@ function printReports(title: string, reports: SentenceReport[]) {
 if (mode === "dump") await runDump();
 else if (mode === "mock") await runMock();
 else if (mode === "engine") await runEngine();
+else if (mode === "fetch-kana") await runFetchKana();
+else if (mode === "review") await runReview();
 else {
   console.error(`不明なモード: ${mode}`);
   process.exitCode = 2;
