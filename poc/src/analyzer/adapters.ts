@@ -129,22 +129,47 @@ export const kuromojiAdapter: AnalyzerAdapter = {
 export function createSudachiAdapter(binPath?: string, mode = "A"): AnalyzerAdapter {
   const candidates = binPath ? [binPath] : ["sudachi", "sudachipy"];
   let resolved: string | null = null;
+  const isWindows = process.platform === "win32";
+
+  /** Windows版Pythonのstdioがcp932になりカナが化けるのを防ぐ（SudachiPy CLI向け） */
+  function sudachiEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" };
+  }
 
   function run(text: string) {
     const bins = resolved ? [resolved] : candidates;
+    const failures: string[] = [];
     for (const bin of bins) {
-      const res = spawnSync(bin, ["-m", mode, "-a"], {
-        input: text + "\n",
-        encoding: "utf-8",
-      });
+      // Windows: .bat/.cmd はシェルなしで起動できず、PATH解決の挙動もcmdと異なるため
+      // shell 経由で起動する。args配列＋shell:true はNodeが非推奨（DEP0190）のため、
+      // 引数は固定文字列のみであることを利用して単一コマンド文字列で渡す。
+      const res = isWindows
+        ? spawnSync(`"${bin}" -m ${mode} -a`, {
+            input: text + "\n",
+            encoding: "utf-8" as const,
+            shell: true,
+            env: sudachiEnv(),
+          })
+        : spawnSync(bin, ["-m", mode, "-a"], {
+            input: text + "\n",
+            encoding: "utf-8" as const,
+            env: sudachiEnv(),
+          });
       if (!res.error && res.status === 0) {
         resolved = bin;
         return res;
       }
+      failures.push(
+        `${bin}: ` +
+          (res.error
+            ? res.error.message
+            : `exit=${res.status}${res.stderr ? ` stderr=${res.stderr.slice(0, 300)}` : ""}`)
+      );
     }
     throw new Error(
-      `sudachi/sudachipy の実行に失敗しました（試行: ${bins.join(", ")}）。\n` +
-        `pip install sudachipy sudachidict_core または sudachi.rs の導入とPATHを確認してください（README参照）`
+      `sudachi/sudachipy の実行に失敗しました。\n` +
+        failures.map((f) => `  - ${f}`).join("\n") +
+        `\npip install sudachipy sudachidict_core または sudachi.rs の導入とPATHを確認してください（README参照）`
     );
   }
 
