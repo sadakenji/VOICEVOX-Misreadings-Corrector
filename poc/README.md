@@ -12,7 +12,7 @@
 ## 構成
 
 ```
-data/test-scripts.json      注釈付き検証台本（15文、現象カテゴリ別、正解読み・リスク区間つき）
+data/test-scripts.json      注釈付き検証台本（16文、現象カテゴリ別、正解読み・リスク区間つき）
 src/normalize.ts            カナ正規化ルール v0（本検証の主対象）
 src/align.ts                DPアライメントと逆写像
 src/analyzer/adapters.ts    解析器アダプタ（sudachi.rs サブプロセス / kuromoji.js フォールバック）
@@ -102,6 +102,8 @@ npx tsx src/verify.ts --mode review --analyzer sudachi --script 台本.txt   # �
 
 この2クラスのルールを入れれば本セットでのFPは0になる見込み。盲点（方=ホー）は両辞書で共通しており、LLMモード・既知パターン辞書の担当領域という結論も変わらない。したがって**初版の解析器はsudachi採用で確定**が妥当（導入は `pip install sudachipy sudachidict_core` の一行。`sudachi`/`sudachipy` は自動探索される）。
 
+後日談: 実動画から採取した野生誤読 wild-01（「誤検知」→アヤマケンチ）で、この採用判断が実誤読でも裏付けられた。kuromojiはエンジンと同一の誤読をするため盲点になる一方、sudachiは誤(接頭辞ゴ)+検知と正読するため検出できる。
+
 ## 等価判定（自動分類）の実装結果 — FP 0 達成
 
 上記2クラスを `src/equivalence.ts` として実装し（促音化: ッ↔ー/ウの1箇所差、連濁: 語頭清濁の1箇所差、異形: `data/variant-table.json` 照合）、候補を4分類（unclassified / 促音化 / 連濁 / 異形）するレイヤを追加した。フィクスチャ再生での確定結果:
@@ -123,7 +125,8 @@ npx tsx src/verify.ts --mode review --analyzer sudachi --script 台本.txt   # �
 
 ### 検証の残り（第二段）
 
-- 実台本（voicechat-video用シナリオ等）を流し、候補の妥当性を目視レビューする（正解注釈なし。実運用の文体・語彙で想定外の現象が出ないかの確認）
+- 実台本（movie-factory用シナリオ等）を流し、候補の妥当性を目視レビューする（正解注釈なし。実運用の文体・語彙で想定外の現象が出ないかの確認）
+- wild-01（実動画から採取した誤読「誤検知」→アヤマケンチ）のエンジン読みを、ユーザ辞書登録**前に** `fetch-kana` で採取しフィクスチャへ追補する（フィクスチャ未収載の間、engineモードのフィクスチャ再生では SKIP と表示される）
 
 ### 本実装へ持ち越す改善事項
 
